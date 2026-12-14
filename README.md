@@ -1,103 +1,87 @@
-# CSRC3
-# Chain Surgical Risk Calculator (CSRC3)
+# Chain-SRM (`CSRC3`): A Dynamic Chained Ensemble Learning Model for Surgical Risk Decision-Making
 
-Traditional surgical risk calculators typically focus solely on mortality as the final predictive outcome, neglecting the interrelationships between other adverse events, which limits their effectiveness in practical applications. In response, this project proposes the **Chain Surgical Risk Calculator (CSRC3)**, a tool based on multi-label ensemble learning theory that focuses on analyzing the unidirectional chain relationships between adverse event labels. CSRC3 performs particularly well in scenarios of data imbalance.
+Official reference implementation for:
 
-## Features
+> **A Dynamic Chained Ensemble Learning Model for Surgical Risk Decision-Making: Optimizing Order-Sensitive Error Propagation**  
+> Tianci Wang, Xin Lai\*, Jiayin Wang, Xiaoyan Zhu, Yuqian Liu, Yuewen Liu, Paul B.S. Lai, Sunny Yue Sun Cheung
 
-- **Multi-label Ensemble Learning**: Utilizes the multi-path AdaCost framework to handle multiple labels and improve predictive accuracy.
-- **Chain Relationship Modeling**: Analyzes unidirectional chain relationships between adverse events to address label dependencies.
-- **Handling Data Imbalance**: Effectively deals with data imbalance, which is common in healthcare datasets.
-- **Validation**: The model was tested on data from the **Surgical Outcome Monitoring and Improvement Program (SOMIP)** in Hong Kong, demonstrating its utility in real-world applications.
+*(Note: This repository was originally created under the working name `CSRC3` and provides the complete, reproducible reference implementation of the **Chain-based Surgical Risk Model (Chain-SRM)** framework.)*
 
-## Getting Started
+---
 
-### Prerequisites
+## Overview
 
-- Python 3.9
-- Required libraries (install via `requirements.txt`):
-# Chain Surgical Risk Calculator (CSRC3)
+Postoperative adverse events—such as **Suture Leakage (SL)**, **Surgical Site Infection (SSI)**, **Sepsis**, **Organ Dysfunction and Failure (ODF)**, and **Mortality**—rarely occur in isolation; instead, they unfold as heterogeneous, cascading complication chains under severe (<10%) class imbalance. **Chain-SRM** integrates two core algorithmic modules within a unified asynchronous multi-path ensemble framework:
 
-Traditional surgical risk calculators typically focus solely on mortality as the final predictive outcome, neglecting the interrelationships between other adverse events, which limits their effectiveness in practical applications. In response, this project proposes the **Chain Surgical Risk Calculator (CSRC3)**, a tool based on multi-label ensemble learning theory that focuses on analyzing the unidirectional chain relationships between adverse event labels. CSRC3 performs particularly well in scenarios of data imbalance.
+1. **Dynamic Programming Classifier Chain Order Optimization (DP-order, Algorithm 2, Eqs. 3–7):** Estimates per-label classification margins $\gamma_q = 1 / \|w_q\|$ via linear SVM and uses dynamic programming to find the label sequence $\pi^*$ minimizing cumulative inverse squared margin cost $O_{\mathrm{opt}} = \min_q V(q, Q)$, yielding normalized label ordering weights $\lambda(q) = \frac{1/\gamma_q^2}{\sum_{k=1}^Q 1/\gamma_k^2}$.
+2. **Cost-Sensitive Multi-Label AdaCost Module (Algorithm 1, Eqs. 1–2, 8–9):** Executes asynchronous multi-path boosting along $\pi^*$ with label-specific sample distributions $\mathcal{D}_{t,q}(i)$, asymmetric misclassification penalties $\beta(\mathrm{sign}(y_{iq} h_{tq}(x_i)), c_i)$ parameterized by $(B_1, B_2, B_3)$, log-odds ensemble aggregation, and strictly out-of-fold Platt probability recalibration.
 
-## Features
+---
 
-- **Multi-label Ensemble Learning**: Utilizes the multi-path AdaCost framework to handle multiple labels and improve predictive accuracy.
-- **Chain Relationship Modeling**: Analyzes unidirectional chain relationships between adverse events to address label dependencies.
-- **Handling Data Imbalance**: Effectively deals with data imbalance, which is common in healthcare datasets.
-- **Validation**: The model was tested on data from the **Surgical Outcome Monitoring and Improvement Program (SOMIP)** in Hong Kong, demonstrating its utility in real-world applications.
+## Repository Structure
 
-## Algorithm: Chain Surgical Risk Calculator (CSRC3)
+```text
+CSRC3/
+├── chain_srm/                    # Clean modular Chain-SRM package (Algorithms 1 & 2, Eqs. 1–9)
+│   ├── __init__.py
+│   ├── model.py                  # DP-order, ChainSRMModel, DynamicUpdateChainSRM, AdaBoostC2, ECC, BR, LP, CC
+│   ├── metrics.py                # 95% CI summaries & Hosmer-Lemeshow calibration test (Eqs. S1–S2)
+│   └── features.py               # SOMIP clinical predictor blocks & 10 published single-label score subsets
+├── run_demo.py                   # 5-second self-contained quickstart demo (synthetic cascade data)
+├── run_main_benchmarks.py        # Reproduces Tables 2, 3, and 5 (leak-free 5-fold CV)
+├── run_dynamic_updating.py       # Reproduces Table 4 (BR static vs. Chain-SRM dynamic postoperative updating)
+├── run_sensitivity_analysis.py   # Reproduces Supplementary Tables 1–3 (base learners & T/B1/B2/B3 grid)
+├── results/                      # Verified aggregate JSON results (no patient-level data)
+│   ├── results_summary.json
+│   └── supp_part3_results.json
+├── CSRC3/                        # Legacy early-prototype scripts (retained for historical reference)
+├── ECC/                          # Legacy ECC baseline prototype
+├── GBDTCC/                       # Legacy GBDT-CC prototype
+├── requirements.txt
+└── README.md
+```
 
-Below is the pseudocode for the **CSRC3** algorithm:
+---
 
-```pseudo
-\begin{algorithm}[H]
-\SetAlgoLined
-\KwResult{a multi-label classifier \(h_{\sim q}\)}
- \textbf{Input:}
- \begin{itemize}
-     \item A set \( S = \{s_1, s_2, \ldots, s_n\} \)
-     \item A set \( Y = \{y_1, y_2, \ldots, y_q\} \)
- \end{itemize}
- Order classifier chain: \( \min \limits_{i=1}^q \frac{1}{(y_i)^2} \)
+## Installation & Quickstart
 
- Initialize distribution \(D_{1}(j){=}z_{i}/\sum_{j}^{m}z_{j}\)
+```bash
+pip install -r requirements.txt
 
- \For{\( t = 1, \ldots, T \)}{
-  Train weak learner using distribution \( D_t \), weak learner = order CC\\
-  Compute weak hypothesis \( h_{tq} \)\\
-  Choose \( \alpha_{tq} = \frac{1}{2} \ln \frac{1+\varepsilon_{tq}}{1-\varepsilon_{tq}} \) and \( \beta = \beta( \text{sign} (y_i h_{tq}(x_i)), c_i ) \)\\
-  Update: \( D_{t+1,q} = \beta ( \text{sign} (y_i h_{tq}(x_i)), c_i ) e^\frac{-\alpha_{tq} \text{sign}(y_i h_{tq }(x_i)) c_i}{Z_t}D_{t,q} \)\\
-  cost adjustment function \( \beta ( \text{sign} (y_i h_{tq}(x_i)), c_i ) \) in the range of [0, +1], \( D_{t+1,q} \) will be a distribution\\
+# Verify installation in ~5 seconds on self-contained synthetic data (no restricted clinical data needed):
+python run_demo.py
+```
 
-  \If{Judges the single-label hypothesis \( h_{tq} \) in CC if end of iterations, \( \varepsilon_{tq} \leq 0.05 \)}{
-   Output a multi-label classifier\\
-   \( h_{\sim q} = \sum \limits_{t=1}^T \beta ( \text{sign} (y_i h_{tq}(x_i)), c_i ) \alpha_{tq} \)\\
-  }
- }
-\caption{CSRC3}
-\end{algorithm}
+---
 
-\documentclass{article}
-\usepackage[linesnumbered,ruled,vlined]{algorithm2e}
+## Reproducing Paper Experiments (SOMIP Cohort)
 
-\begin{document}
+Because patient-level clinical records from the Hong Kong Hospital Authority **Surgical Outcomes Monitoring and Improvement Program (SOMIP)** are restricted under ethics approval (CREC Ref No. 2015.522), raw patient CSVs are excluded from this repository. Authorized researchers with access to the SOMIP files (`emer_dum.csv`, `emer_0912_with_survival.csv`, and the 5-complication binary outcome CSV) can place them under `./data/` and run the full leak-free 5-fold cross-validation suite:
 
-\begin{algorithm}[H]
-\caption{DP\_order}
-\SetAlgoLined
-\KwIn{
-  A set of labels \( \Lambda = \{q_1, q_2, \ldots, q_5\} \),\\
-  A vector \( y = [y_1, y_2, \ldots, y_5] \)
-}
-\KwOut{Optimal value \( Q^*_{\text{opt}} \)}
+```bash
+# 1. Tables 2, 3, and 5 (Single-label scores, Multi-label baselines, 35->5 Feature H-L Calibration)
+python run_main_benchmarks.py --data-dir ./data --output-dir ./results --n-jobs 8
 
-\textbf{Initialization:}\\
-\For{\(i = 1\) \KwTo \(5\)}{
-  Set \( V(i, 1) = \frac{1}{(y_i)^2} \)
-}
+# 2. Table 4 (Joint Multi-Label Consistency & Dynamic Postoperative Risk Updating: BR vs. Chain-SRM)
+python run_dynamic_updating.py --data-dir ./data --output-dir ./results --n-jobs 5
 
-\textbf{Recursive Computation:}\\
-\For{\(n = 2\) \KwTo \(5\)}{
-  \For{\(i = 1\) \KwTo \(5\)}{
-    Set \( V(i, n) = \infty \)\\
-    \For{\(j = 1\) \KwTo \(5\)}{
-      \If{\( j \neq i \) \textbf{and} \( q_i \notin M^{n-1} \)}{
-        Compute cost \( = \frac{1}{(y_i)^{n+1}} + V(j, n - 1) \)\\
-        \If{\( cost < V(i, n) \)}{
-          Set \( V(i, n) = cost \)\\
-          Update \( M^n \)
-        }
-      }
-    }
-  }
-}
+# 3. Supplementary Tables 1–3 (9 Base Learners & 36 Hyperparameter Configurations)
+python run_sensitivity_analysis.py --data-dir ./data --output-dir ./results --n-jobs 8
+```
 
-\textbf{Solution Extraction:}\\
-Set \( Q^*_{\text{opt}} = \min\limits_{i} V(i, 5) \)
+---
 
-\end{algorithm}
+## Summary of Verified 5-Fold Cross-Validation Results (`results/`)
 
-\end{document}
+| Evaluation | Key Verified Findings (Leak-Free 5-Fold CV, $N = 15,506$) |
+| :--- | :--- |
+| **Table 2 (vs. 10 Clinical Risk Scores)** | Chain-SRM achieves AUC **0.85–0.87**, Sensitivity **0.53–0.58**, F1 **0.41–0.47** vs. RCRI/NSQIP/CCI/SURPAS/NELA/POSSUM/ASA/EuroSCORE/APACHE II/Mehta Score (AUC 0.69–0.84, Sensitivity 0.00–0.16, F1 0.00–0.25). |
+| **Table 3 (vs. Multi-Label Baselines)** | Chain-SRM matches/exceeds BR/LP/CC/AdaBoost.C2 on AUC (**0.85–0.87**), more than doubles minority Sensitivity (**0.53–0.58** vs. 0.19–0.30) and achieves top F1 (**0.41–0.47** vs. 0.29–0.39) with 5/5 full-feature H-L calibration pass ($P = 0.16\text{–}0.25$). |
+| **Table 4 (Dynamic Postoperative Updating)** | Once upstream complications are clinically observed (Stages t1–t4), independent BR stays frozen at AUC **0.862–0.869** (PR-AUC 0.453–0.459), whereas Chain-SRM elevates downstream AUC to **0.945–0.998**, PR-AUC to **0.816–0.981**, and cuts Brier error by **56.3%–91.3%**. |
+| **Table 5 (Calibration Stress Test, 35→5 Features)** | `Chain-SRM order` passes **36/45 (80.0%)** H-L tests ($P \ge 0.05$) vs. `Chain-SRM random` **21/45 (46.7%)**, `AdaBoost.C2` **0/45**, and `ECC` **0/45**. |
 
+---
+
+## License & Usage
+
+Released for **academic and non-commercial research use only**. If you use this code, please cite the accompanying manuscript.
