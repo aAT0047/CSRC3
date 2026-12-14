@@ -1,9 +1,11 @@
-"""SOMIP preoperative clinical feature definitions and published single-label risk score subsets."""
+"""Data loading, SOMIP clinical feature preprocessing, and quickstart demo data."""
+import os
+import numpy as np
 import pandas as pd
 
 LABEL_NAMES = ["SL", "SSI", "Sepsis", "ODF", "Mortality"]
 
-# 35 core clinical predictors ranked by preoperative SHAP importance (Sections 4.1, 4.3, 4.5–4.6)
+# 35 core preoperative clinical predictors ordered by SHAP importance
 CLINICAL_35_SPECS = [
     ("Ventilator_Dependent", "Ventilator_Dependent_Within_48_H", "cat"),
     ("Base_Excess", "Base_ind", "cat"),
@@ -42,7 +44,7 @@ CLINICAL_35_SPECS = [
     ("CHF", "CHF_Within_30_Days_Prior_To_Surg", "cat"),
 ]
 
-# Additional preoperative clinical indicators used by published risk calculators (Table 2)
+# Extra preoperative variables required by published single-label risk calculators
 EXTRA_SPECS = [
     ("CVA_Stroke", "CVA_Stroke__Pre_Op1_", "cat"),
     ("TIA", "TIA__Pre_Op1_", "cat"),
@@ -63,6 +65,7 @@ EXTRA_SPECS = [
     ("Immunosupp", "Immunosuppressant__Pre_Op1_", "cat"),
 ]
 
+# Published predictor subsets for the 10 single-label surgical risk models (Table 2)
 SINGLE_LABEL_SCORES = {
     "RCRI": ["Angina", "Recent_MI", "CHF", "CVA_Stroke", "TIA", "Diabetes", "Serum_Creatinine", "Magnitude"],
     "NSQIP": [
@@ -107,16 +110,43 @@ SINGLE_LABEL_SCORES = {
 }
 
 
-def build_clinical_feature_blocks(df_raw):
-    """One-hot encode preoperative SOMIP predictors with missing values preserved as a distinct category."""
-    feature_blocks = {}
+def build_feature_blocks(df_raw):
+    """One-hot encode preoperative SOMIP predictors while retaining missing values as a separate level."""
+    blocks = {}
     for fname, raw_col, ftype in CLINICAL_35_SPECS + EXTRA_SPECS:
         if ftype == "cat":
             s = df_raw[raw_col].fillna("Missing").astype(str).str.strip()
             s = s.replace({"Ye": "Yes", "Unknown": "Missing", "N/A": "Missing", "": "Missing"})
-            feature_blocks[fname] = pd.get_dummies(s, prefix=fname, dtype=float)
+            blocks[fname] = pd.get_dummies(s, prefix=fname, dtype=float)
         else:
             vals = pd.to_numeric(df_raw[raw_col], errors="coerce")
-            vals = vals.fillna(vals.median())
-            feature_blocks[fname] = pd.DataFrame({fname: vals.values})
-    return feature_blocks
+            blocks[fname] = pd.DataFrame({fname: vals.fillna(vals.median()).values})
+    return blocks
+
+
+def get_feature_matrix(feature_blocks, feature_names):
+    """Concatenate selected clinical feature blocks into a dense float matrix."""
+    return pd.concat([feature_blocks[n] for n in feature_names], axis=1).values.astype(float)
+
+
+def load_somip_data(data_dir="./data", labels_file="simulativeLabel_6.csv"):
+    """Load preprocessed 206-feature matrix, 5-complication binary labels, and clinical feature blocks."""
+    X_full = pd.read_csv(os.path.join(data_dir, "emer_dum.csv")).iloc[:, 1:].values.astype(float)
+    Y = pd.read_csv(os.path.join(data_dir, labels_file)).iloc[:, 1:].values.astype(int)
+    raw_path = os.path.join(data_dir, "emer_0912_with_survival.csv")
+    feature_blocks = build_feature_blocks(pd.read_csv(raw_path)) if os.path.exists(raw_path) else None
+    return X_full, Y, feature_blocks
+
+
+def load_demo_data(n=2500, d=20, seed=42):
+    """Generate a self-contained imbalanced cascading multi-label dataset for quick verification."""
+    rng = np.random.RandomState(seed)
+    X = rng.randn(n, d)
+    w = rng.randn(d) * 0.55
+    base_logit = X @ w - 2.6
+    Y = np.zeros((n, 5), dtype=int)
+    Y[:, 0] = (rng.rand(n) < 1.0 / (1.0 + np.exp(-base_logit))).astype(int)
+    for q in range(1, 5):
+        lq = base_logit + 2.8 * Y[:, q - 1] + 0.35 * (X @ rng.randn(d) * 0.3) - 0.3
+        Y[:, q] = (rng.rand(n) < 1.0 / (1.0 + np.exp(-lq))).astype(int)
+    return X, Y
